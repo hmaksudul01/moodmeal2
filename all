@@ -1,0 +1,321 @@
+CREATE DATABASE IF NOT EXISTS moodmeal;
+USE moodmeal;
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  password VARCHAR(255) NOT NULL
+);
+
+
+//db 
+
+<?php
+$conn = new mysqli("localhost","root","","moodmeal");
+if($conn->connect_error) die("Failed: ".$conn->connect_error);
+?>
+
+//register
+
+<?php
+include "db.php"; $error="";
+if($_SERVER["REQUEST_METHOD"]=="POST"){
+  $name=$_POST["name"]; $email=$_POST["email"]; $pass=$_POST["password"];
+  if(strlen($pass)<6){ $error="Password min 6 chars."; }
+  else {
+    $c=$conn->prepare("SELECT id FROM users WHERE email=?");
+    $c->bind_param("s",$email); $c->execute(); $c->store_result();
+    if($c->num_rows>0){ $error="Email already exists."; }
+    else {
+      $i=$conn->prepare("INSERT INTO users(name,email,password)VALUES(?,?,?)");
+      $hp=password_hash($pass,PASSWORD_DEFAULT);
+      $i->bind_param("sss",$name,$email,$hp);
+      $i->execute(); header("Location: login.php"); exit;
+    }
+  }
+}
+?>
+<!DOCTYPE html><html><head><title>Register - MoodMeal</title>
+<link rel="stylesheet" href="style.css"></head><body>
+<div class="auth-box">
+  <h2>🍽️ Create Account</h2>
+  <?php if($error) echo '<p class="err">'.$error.'</p>'; ?>
+  <form method="POST">
+    <input type="text" name="name" placeholder="Full Name" required>
+    <input type="email" name="email" placeholder="Email" required>
+    <input type="password" name="password" placeholder="Password (min 6)" required>
+    <button>Sign Up</button>
+  </form>
+  <p>Have account? <a href="login.php">Login</a></p>
+</div></body></html>
+
+//login 
+
+<?php
+session_start();
+include "db.php"; $error="";
+if($_SERVER["REQUEST_METHOD"]=="POST"){
+  $email=$_POST["email"];
+  $pass=$_POST["password"];
+  $s=$conn->prepare("SELECT id,name,password FROM users WHERE email=?");
+  $s->bind_param("s",$email);
+  $s->execute();
+  $u=$s->get_result()->fetch_assoc();
+  if($u && password_verify($pass,$u["password"])){
+    $_SESSION["user"]=$u["name"]; header("Location: index.php"); exit;
+  } else { $error="Wrong email or password!"; }
+}
+?>
+<!DOCTYPE html><html><head><title>Login - MoodMeal</title>
+<link rel="stylesheet" href="style.css"></head><body>
+<div class="auth-box">
+  <h2> MoodMeal Login</h2>
+  <?php if($error) echo '<p class="err">'.$error.'</p>'; ?>
+  <form method="POST">
+    <input type="email" name="email" placeholder="Email" required>
+    <input type="password" name="password" placeholder="Password" required>
+    <button>Login</button>
+  </form>
+  <p>No account? <a href="register.php">Sign Up</a></p>
+</div></body></html>
+
+
+//logout
+
+<?php
+session_start();
+session_destroy();
+header("Location: login.php");
+exit;
+?>
+
+
+//index 
+
+<?php
+session_start();
+if(!isset($_SESSION["user"])){ header("Location: login.php"); exit; }
+?>
+<!DOCTYPE html><html><head>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600&family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
+  <title>MoodMeal</title>
+<link rel="stylesheet" href="style.css"></head><body>
+
+<header class="navbar">
+  <h2 class="logo"> MoodMeal</h2>
+  <div>Hi, <?php echo $_SESSION["user"]; ?> &nbsp;
+    <a href="logout.php" class="logout-btn">Logout</a>
+  </div>
+</header>
+
+<div class="hero">
+  <h1>Eat Based on <span>Your Mood</span></h1>
+  <p>Pick your mood, set your budget, get 5 meal ideas.</p>
+  <a href="#moods" class="btn red">Get Started →</a>
+</div>
+
+<div class="section" id="moods">
+  <h2>What's Your Situation?</h2>
+  <div class="mood-grid">
+    <div class="mood-card" onclick="pick('sad',this)">😔<br>Long Day</div>
+    <div class="mood-card" onclick="pick('lazy',this)">😩<br>Too Lazy</div>
+    <div class="mood-card" onclick="pick('broke',this)">💸<br>Broke</div>
+    <div class="mood-card" onclick="pick('fun',this)">😄<br>Feeling Good</div>
+    <div class="mood-card" onclick="pick('hungry',this)">🍽️<br>Starving</div>
+    <div class="mood-card" onclick="pick('healthy',this)">🥗<br>Healthy</div>
+    <div class="mood-card" onclick="pick('adventurous',this)">🌶️<br>Adventur</div>
+    <div class="mood-card" onclick="pick('romantic',this)">❤️<br>Romantic</div>
+    <div class="mood-card" onclick="pick('sick',this)">🤧<br>Not Well</div>
+    <div class="mood-card" onclick="pick('nostalgic',this)">🏡<br>Nostalgic</div>
+  </div>
+</div>
+
+<div class="section hidden" id="budget-sec">
+  <h2>Set Your Budget</h2>
+  <div class="budget-box">
+    <div class="big-num">৳<span id="bval">100</span></div>
+    <input type="range" min="20" max="500" value="100" id="slider"
+           oninput="document.getElementById('bval').textContent=this.value">
+    <div class="row-labels"><span>৳20</span><span>৳150</span><span>৳300</span><span>৳500</span></div>
+    <button class="btn red full" onclick="showMeals()">Show Meals 🍽️</button>
+  </div>
+</div>
+
+<div class="section hidden" id="results-sec">
+  <h2>5 Suggestions For You</h2>
+  <div id="metaRow" class="meta-row"></div>
+  <div class="food-grid" id="foodGrid"></div>
+  <div style="text-align:center;margin-top:16px">
+    <!-- <button class="btn dark" onclick="showMeals()">🔄 Flip</button> -->
+    <button class="btn ghost" onclick="startOver()">↑ Start Over</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal hidden" id="modal" onclick="if(event.target===this)closeM()">
+  <div class="modal-box">
+    <div id="mEmoji" style="font-size:48px"></div>
+    <h3 style="margin:8px 0">Great Choice!</h3>
+    <p id="mName" style="color:#ff3b30;font-weight:700;font-size:17px;margin-bottom:16px"></p>
+    <button class="btn red full" onclick="closeM()">Sounds Delicious ✓</button>
+  </div>
+</div>
+<script src="script.js"></script>
+
+<footer style="
+    background-image: linear-gradient(rgba(0, 0, 0, 0.82), rgba(0,0,0,0.5)), url('footer2.jpg');  /*← এখানে image path দাও */
+    background-size: cover;
+    background-position: center;
+    background-color:rgba(224, 41, 41, 0.95);
+    padding: 10px;
+    text-align: center;
+    color: white;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.6);">
+    <p>© 2025 MoodMeal — Eat Based on Your Mood 🍽️</p>
+</footer>
+</body></html>
+
+
+//script
+
+const foods={
+ sad:    [{n:"Khichuri",e:"🍲",c:70,d:"Soft spiced rice & lentil."},{n:"Chicken Soup",e:"🍜",c:90,d:"Warm healing broth."},{n:"Dal & Rice",e:"🍚",c:60,d:"Simple lentil over rice."},{n:"Egg Curry",e:"🍳",c:65,d:"Eggs in golden masala."},{n:"Mashed Potato",e:"🥔",c:55,d:"Creamy buttery mash."}],
+ lazy:   [{n:"Instant Noodles",e:"🍜",c:25,d:"Ready in 3 minutes."},{n:"Toast & Egg",e:"🍳",c:30,d:"Fast and filling."},{n:"Bread & Jam",e:"🍞",c:15,d:"Simple and quick."},{n:"Biryani Delivery",e:"🍛",c:220,d:"One tap, zero effort."},{n:"Yogurt & Granola",e:"🥛",c:50,d:"Creamy with granola."}],
+ broke:  [{n:"Fuchka",e:"🍢",c:25,d:"Tangy tamarind shells."},{n:"Egg Roll",e:"🥙",c:35,d:"Paratha with egg."},{n:"Dal & Rice",e:"🍚",c:50,d:"Cheap and filling."},{n:"Chanachur",e:"🥜",c:20,d:"Spiced crunchy snack."},{n:"Bread & Jam",e:"🍞",c:15,d:"Cheapest meal."}],
+ fun:    [{n:"Chicken Biryani",e:"🍛",c:220,d:"Fragrant spiced rice."},{n:"Smash Burger",e:"🍔",c:250,d:"Double patty, melted cheese."},{n:"Pizza",e:"🍕",c:300,d:"Cheese & fresh toppings."},{n:"Chocolate Cake",e:"🎂",c:150,d:"Rich ganache frosting."},{n:"Ice Cream Sundae",e:"🍦",c:120,d:"3 scoops with fudge."}],
+ hungry: [{n:"Mutton Kacchi",e:"🍖",c:280,d:"Dum-cooked mutton biryani."},{n:"Beef Rezala",e:"🥩",c:200,d:"Mughal white gravy."},{n:"Smash Burger",e:"🍔",c:250,d:"Double patty, melted cheese."},{n:"Grilled Kebab",e:"🍖",c:130,d:"Smoky charcoal meat."},{n:"Chicken Biryani",e:"🍛",c:220,d:"Fragrant spiced rice."}],
+ healthy:[{n:"Grilled Chicken",e:"🍗",c:180,d:"Herb-marinated & tender."},{n:"Garden Salad",e:"🥗",c:140,d:"Crisp greens & vinaigrette."},{n:"Fruit Bowl",e:"🍓",c:80,d:"Fresh fruits with honey."},{n:"Oats Porridge",e:"🥣",c:60,d:"Warm oats with banana."},{n:"Smoothie Bowl",e:"🫐",c:120,d:"Blended berries & granola."}],
+ adventurous:[{n:"Shawarma",e:"🌯",c:120,d:"Chicken in flatbread."},{n:"Naga Chicken",e:"🌶️",c:160,d:"Intense heat & flavour."},{n:"Grilled Kebab",e:"🍖",c:130,d:"Smoky charcoal meat."},{n:"Hilsa Fish Curry",e:"🐟",c:350,d:"Ilish in mustard gravy."},{n:"Fuchka",e:"🍢",c:25,d:"Tangy tamarind shells."}],
+ romantic:[{n:"Hilsa Fish Curry",e:"🐟",c:350,d:"Ilish in mustard gravy."},{n:"Prawn Curry",e:"🦐",c:320,d:"Tiger prawns in masala."},{n:"Chocolate Cake",e:"🎂",c:150,d:"Rich ganache frosting."},{n:"Pizza",e:"🍕",c:300,d:"Cheese & fresh toppings."},{n:"Ice Cream Sundae",e:"🍦",c:120,d:"3 scoops with fudge."}],
+ sick:   [{n:"Chicken Soup",e:"🍜",c:90,d:"Warm healing broth."},{n:"Dal & Rice",e:"🍚",c:50,d:"Light lentil over rice."},{n:"Oats Porridge",e:"🥣",c:60,d:"Warm oats with banana."},{n:"Boiled Eggs",e:"🥚",c:30,d:"Soft-boiled, easy digest."},{n:"Khichuri",e:"🍲",c:70,d:"Gentle on the stomach."}],
+ nostalgic:[{n:"Khichuri",e:"🍲",c:70,d:"Ultimate Bengali soul food."},{n:"Mutton Kacchi",e:"🍖",c:280,d:"Dum biryani with saffron."},{n:"Dal Puri",e:"🫓",c:30,d:"Fried bread with lentil."},{n:"Shahi Halwa",e:"🍮",c:60,d:"Semolina with ghee."},{n:"Hilsa Fish Curry",e:"🐟",c:350,d:"Ilish in mustard gravy."}],
+};
+let mood=null;
+function pick(m,el){
+  mood=m;
+  document.querySelectorAll(".mood-card").forEach(c=>c.classList.remove("active"));
+  el.classList.add("active");
+  show("budget-sec"); hide("results-sec");
+  document.getElementById("budget-sec").scrollIntoView({behavior:"smooth"});
+}
+function showMeals(){
+  if(!mood){alert("Pick a mood first!"); return;}
+  const b=parseInt(document.getElementById("slider").value);
+  let p=foods[mood].filter(f=>f.c<=b*1.4);
+  if(p.length<3) p=foods[mood];
+  document.getElementById("metaRow").innerHTML=
+    '<span class="chip">'+mood+'</span><span class="chip">৳'+b+'</span>';
+  const g=document.getElementById("foodGrid"); g.innerHTML="";
+  p.slice(0,5).forEach(f=>{
+    const s=f.n.replace(/'/g,"\\'");
+    const d=document.createElement("div"); d.className="food-card";
+    d.innerHTML= '<div class="card-emoji">'+f.e+'</div>'+
+      '<div class="card-body"><div class="card-top"><b>'+f.n+'</b><span class="cost">৳'+f.c+'</span></div>'+
+      '<p>'+f.d+'</p><div class="card-btns">'+
+      '<button class="btn red sm" onclick="pickMeal(\''+f.e+'\',\''+s+'\')">✓ Pick</button>'+
+      '<a href="https://www.foodpanda.com.bd ? q='+encodeURIComponent(f.n)+'" target="_blank" class="btn dark sm">🛵 Order</a>'+
+      '</div></div>';
+    g.appendChild(d);
+  });
+  show("results-sec");
+  document.getElementById("results-sec").scrollIntoView({behavior:"smooth"});
+}
+function pickMeal(e,n){
+  document.getElementById("mEmoji").textContent=e;
+  document.getElementById("mName").textContent=n;
+  show("modal");
+}
+function closeM(){hide("modal");}
+function startOver(){
+  window.scrollTo({top:0,behavior:"smooth"});
+  hide("budget-sec"); hide("results-sec");
+  document.querySelectorAll(".mood-card").forEach(c=>c.classList.remove("active"));
+  mood=null;
+}
+function show(id){document.getElementById(id).classList.remove("hidden");}
+function hide(id){document.getElementById(id).classList.add("hidden");}
+
+
+//style 
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#f5f5f5;color:#333}
+
+.navbar{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.1);position:sticky;top:0}
+.logo{color:#ff3b30;font-size:20px;font-weight:bold}
+.logout-btn{color:#ff3b30;text-decoration:none;border:1.5px solid #ff3b30;padding:5px 14px;border-radius:7px;font-weight:bold}
+.logout-btn:hover{background:#ff3b30;color:#fff}
+
+.hero{background:linear-gradient(135deg,#568282,#309c88);color:#ffffff;padding:70px 24px;text-align:center}
+.hero h1{font-size:clamp(28px,6vw,52px);font-weight:bold;margin-bottom:14px}
+.hero h1 span{color:#ffffff}
+.hero p{font-size:16px;margin-bottom:24px;opacity:.9}
+.hero {
+    /* background-image*/
+    background-image: linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)), url('back.jpg');
+    background-size: cover;
+    background-position: center;
+}
+
+.section{padding:48px 24px;max-width:1000px;margin:0 auto}
+.section h2{text-align:center;font-size:26px;font-weight:bold;margin-bottom:28px}
+.hidden{display:none!important}
+
+.mood-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;max-width:800px;margin:0 auto}
+.mood-card{background:#fff;border:2px solid #eee;border-radius:14px;padding:18px 10px;text-align:center;cursor:pointer;font-weight:bold;font-size:26px;transition:all .2s;box-shadow:0 2px 8px rgba(0,0,0,.06);line-height:1.8}
+.mood-card {
+    font-family: 'Dancing Script';  
+    font-size: 25px;
+    font-weight: 700;
+    color: #ff3b30;
+}
+.mood-card:hover{border-color:#ff3b30;transform:translateY(-4px);box-shadow:0 8px 20px rgba(255,59,48,.15)}
+.mood-card.active{border-color:#ff3b30;background:#fff4f3;color:#ff3b30}
+
+.budget-box{background:#fff;border-radius:16px;padding:28px;max-width:400px;margin:0 auto;box-shadow:0 4px 16px rgba(0,0,0,.08);text-align:center}
+.big-num{font-size:52px;font-weight:bold;color:#ff3b30;margin-bottom:10px}
+input[type=range]{-webkit-appearance:none;width:100%;height:6px;background:#ddd;border-radius:3px;outline:none;cursor:pointer;margin:6px 0 10px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;background:#ff3b30;border-radius:50%;cursor:pointer}
+.row-labels{display:flex;justify-content:space-between;font-size:11px;color:#aaa;margin-bottom:18px}
+
+.btn{display:inline-block;padding:11px 22px;border-radius:9px;font-weight:bold;cursor:pointer;border:none;text-decoration:none;font-size:14px;transition:.2s;text-align:center}
+.red{background:#ff3b30;color:#fff}
+.red:hover{background:#e0302a;transform:translateY(-1px)}
+.dark{background:#222;color:#fff}
+.dark:hover{background:#444}
+.ghost{background:transparent;border:1.5px solid #ccc;color:#888}
+.ghost:hover{border-color:#ff3b30;color:#ff3b30}
+.full{width:100%;display:block}
+.sm{flex:1;padding:8px 6px;font-size:12px}
+
+.meta-row{display:flex;gap:8px;justify-content:center;margin-bottom:24px}
+.chip{background:#fff4f3;color:#ff3b30;border:1px solid #ffd5d2;padding:5px 14px;border-radius:100px;font-size:12px;font-weight:bold}
+
+.food-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px;margin-bottom:24px}
+.food-card{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 3px 12px rgba(0,0,0,.08);transition:transform .2s;border:1.5px solid #eee}
+.food-card:hover{transform:translateY(-4px);border-color:#ff3b30}
+.card-emoji{font-size:52px;text-align:center;padding:20px;background:#fff8f8}
+.card-body{padding:12px 14px}
+.card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:6px}
+.card-top b{font-size:13px;line-height:1.3}
+.cost{color:#ff3b30;font-weight:bold;font-size:13px;white-space:nowrap}
+.card-body p{font-size:11px;color:#888;margin-bottom:10px;line-height:1.5}
+.card-btns{display:flex;gap:6px}
+
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 20px;border-radius:100px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1}
+
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:200}
+.modal.hidden{display:none!important}
+.modal-box{background:#fff;border-radius:20px;padding:32px 24px;max-width:320px;width:100%;text-align:center;box-shadow:0 16px 48px rgba(0,0,0,.2)}
+
+.auth-box{background:#fff;max-width:380px;margin:60px auto;padding:32px;border-radius:18px;box-shadow:0 6px 28px rgba(0,0,0,.1);text-align:center}
+.auth-box h2{color:#ff3b30;font-size:22px;margin-bottom:20px}
+.auth-box input{display:block;width:100%;padding:11px 14px;margin-bottom:12px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;outline:none}
+.auth-box input:focus{border-color:#ff3b30}
+.auth-box button{width:100%;padding:12px;background:#ff3b30;color:#fff;border:none;border-radius:9px;font-size:15px;font-weight:bold;cursor:pointer}
+.auth-box button:hover{background:#e0302a}
+.auth-box p{margin-top:14px;font-size:13px;color:#888}
+.auth-box a{color:#ff3b30;font-weight:bold;text-decoration:none}
+.err{background:#fff0ee;color:#c00;border:1px solid #fcc;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:12px;text-align:left}
+@media(max-width:500px){.mood-grid{grid-template-columns:repeat(2,1fr)}.food-grid{grid-template-columns:1fr 1fr}}
