@@ -1,0 +1,20 @@
+void main() {
+    // 1. Pin Configuration
+    TRISC.B0 = 1;  // Set RC0 as an Input (Push Button)
+    TRISB.B0 = 0;  // Set RB0 as an Output (Relay driver)
+
+    // 2. Initial State
+    PORTB.B0 = 0;  // Ensure the relay is turned OFF at startup
+
+    // 3. Infinite Loop for continuous monitoring
+    while(1) {
+        // Check if the button is pressed (Logic 0 due to pull-up resistor)
+        if (PORTC.B0 == 0) {
+            PORTB.B0 = 1;  // Turn ON the relay (Light turns ON)
+        }
+        // If the button is released (Logic 1)
+        else {
+            PORTB.B0 = 0;  // Turn OFF the relay (Light turns OFF)
+        }
+    }
+}
